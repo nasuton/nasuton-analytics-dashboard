@@ -31,8 +31,9 @@ test('APIの取得期間・キャッシュ・失敗時の分離', async t => {
   const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
   const store = new Map();
   globalThis.sessionStorage = memoryStorage(store);
+  dataConfig.auth.encryptedBearerToken = 'encrypted-token';
   t.after(() => {
-    globalThis.fetch = originalFetch; dataConfig.startMonth = originalStart; clearDataCache();
+    globalThis.fetch = originalFetch; dataConfig.startMonth = originalStart; dataConfig.auth.encryptedBearerToken = ''; clearDataCache();
     if (originalStorage) Object.defineProperty(globalThis, 'sessionStorage', originalStorage); else delete globalThis.sessionStorage;
   });
 
@@ -53,7 +54,7 @@ test('APIの取得期間・キャッシュ・失敗時の分離', async t => {
       active++; max = Math.max(max, active); calls.push(url);
       assert.equal(options.credentials, 'omit');
       assert.equal(options.method, 'GET');
-      assert.equal(options.headers, undefined);
+      assert.deepEqual(options.headers, { Authorization: 'Bearer encrypted-token' });
       await new Promise(resolve => setTimeout(resolve, 2));
       active--;
       const parsed = new URL(url), month = parsed.searchParams.get('startDate').slice(0, 7);
@@ -161,5 +162,14 @@ test('APIの取得期間・キャッシュ・失敗時の分離', async t => {
     assert.match(result.errors.country, /指定月以外/);
     assert.match(result.errors.channel, /CORS/);
     assert.deepEqual(result.data.country, []);
+  });
+  await t.test('暗号化済みトークンが未設定ならAPIへ送信しない', async () => {
+    clearDataCache(); dataConfig.auth.encryptedBearerToken = '';
+    let called = 0;
+    globalThis.fetch = async () => { called++; return Response.json([]); };
+    const result = await loadMonthDetails('2026-08');
+    dataConfig.auth.encryptedBearerToken = 'encrypted-token';
+    assert.equal(called, 0);
+    assert.match(result.errors.country, /認証トークン/);
   });
 });

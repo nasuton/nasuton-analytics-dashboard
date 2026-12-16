@@ -1,5 +1,9 @@
+import { encryptedBearerToken } from './env.js';
+
 // 全APIに同じ月の月初・月末を指定します。
 export const dataConfig = {
+  // .envのトークンをAES-256-GCMで暗号化した値。Authorizationヘッダーで送信します。
+  auth: { encryptedBearerToken },
   startMonth: '2024-04',
   timeZone: 'Asia/Tokyo',
   timeoutMs: 15000,

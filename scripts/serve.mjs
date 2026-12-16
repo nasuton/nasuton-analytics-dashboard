@@ -3,6 +3,12 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { loadEnv, envModuleSource } from './auth-token.mjs';
+
+loadEnv();
+try { envModuleSource(); }
+catch (error) { console.error(`${error.message} .env を確認してください（.env.example 参照）。`); process.exit(1); }
+
 const root = fileURLToPath(new URL('../', import.meta.url));
 const port = Number(process.env.PORT ?? 4173);
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml' };
@@ -13,7 +19,8 @@ const server = http.createServer(async (req, res) => {
     const relative = pathname === '/' ? 'index.html' : pathname.slice(1);
     if (!/^(index\.html|favicon\.svg|(css|js|vendor)\/[\w.-]+)$/.test(relative)) { res.writeHead(404); res.end('Not found'); return; }
     const filename = path.join(root, relative);
-    const content = await readFile(filename);
+    // 暗号化済みトークンだけを配信します。元のトークンと鍵はブラウザーへ渡しません。
+    const content = relative === 'js/env.js' ? Buffer.from(envModuleSource()) : await readFile(filename);
     res.writeHead(200, { 'Content-Type': `${types[path.extname(filename)] ?? 'application/octet-stream'}; charset=utf-8`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     res.end(req.method === 'HEAD' ? undefined : content);
   } catch (error) { res.writeHead(error.code === 'ENOENT' ? 404 : 500); res.end('Unable to load file'); }

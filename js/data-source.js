@@ -82,10 +82,15 @@ export function buildApiUrl(kind, period) {
   }
   return url.href;
 }
+function authorization() {
+  const token = dataConfig.auth.encryptedBearerToken;
+  if (!token) throw new Error('APIの認証トークンが設定されていません。.envの設定を確認してください。');
+  return `Bearer ${token}`;
+}
 async function fetchMonth(kind, period) {
   try {
     const response = await fetch(buildApiUrl(kind, period), {
-      method: 'GET', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(dataConfig.timeoutMs),
+      method: 'GET', headers: { Authorization: authorization() }, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(dataConfig.timeoutMs),
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => null);

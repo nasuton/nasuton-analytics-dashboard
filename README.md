@@ -4,10 +4,11 @@ GitHub Pagesで動作する静的ダッシュボードです。HTML / CSS / Java
 
 ## ローカル起動
 
-Node.js 20以降で実行します。
+Node.js 20.12以降で実行します。初回は `.env.example` を `.env` にコピーし、`API_BEARER_TOKEN` と `API_TOKEN_ENCRYPTION_KEY` を設定します（「API認証」参照）。未設定の場合は起動時にエラーになります。
 
 ```powershell
 cd D:\work\javascript\nasuton-analytics-dashboard
+Copy-Item .env.example .env
 npm run dev
 ```
 
@@ -50,7 +51,44 @@ http://127.0.0.1:4173 を開きます。API通信が必要なためインター�
 ?startDate=2026-08-01&endDate=2026-08-31
 ```
 
-複数月を1回で指定するとAPIがinvalid_periodを返すため、月別に取得します。認証ヘッダー・Cookieは送信しません。秘密鍵・APIキーをブラウザーに埋め込まないでください。JSONファイルへのフォールバックはありません。
+複数月を1回で指定するとAPIがinvalid_periodを返すため、月別に取得します。Cookieは送信しません。JSONファイルへのフォールバックはありません。
+
+### API認証
+
+全リクエストに、AES-256で暗号化したベアラートークンを付けます。
+
+```text
+Authorization: Bearer {暗号化済みトークン}
+```
+
+`.env`（コミットしません。`.env.example` 参照）に次の2つを設定します。同名の環境変数が設定済みならそちらを優先します。
+
+| 変数 | 内容 |
+| --- | --- |
+| API_BEARER_TOKEN | 元のベアラートークン |
+| API_TOKEN_ENCRYPTION_KEY | AES-256の鍵（32バイトをBase64で指定）。APIサーバーと同じ鍵 |
+
+鍵の生成例：
+
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+```
+
+- 暗号化はNode側（`scripts/auth-token.mjs`）で行い、ブラウザーには暗号化済みの値だけを `js/env.js` として渡します。元のトークンと鍵はブラウザーに埋め込みません。
+- `npm run dev` は `js/env.js` の取得ごとに暗号化し直します。GitHub Pagesではデプロイ時に1回暗号化します。リポジトリ上の `js/env.js` は空の雛形で、値を書き込みません。
+- 方式はAES-256-GCMです。値は `IV（12バイト）‖ 暗号文 ‖ 認証タグ（16バイト）` をBase64URL（パディングなし）にしたものです。
+- 暗号化済みトークンは画面を開いた人が読み取れ、そのまま再利用できます。APIの公開範囲はOrigin制限などと併せて判断してください。
+
+API側は同じ鍵で復号し、元のトークンと一致するか検証します。Goの例：
+
+```go
+data, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+block, _ := aes.NewCipher(key) // 32バイト
+gcm, _ := cipher.NewGCM(block)
+if err != nil || len(data) < gcm.NonceSize() { /* 401 */ }
+plain, err := gcm.Open(nil, data[:gcm.NonceSize()], data[gcm.NonceSize():], nil)
+if err != nil || subtle.ConstantTimeCompare(plain, []byte(bearerToken)) != 1 { /* 401 */ }
+```
 
 ### 取得とキャッシュ
 
@@ -71,7 +109,7 @@ API側でブラウザーのOriginを許可してください（パスや末尾�
 - ローカル: `http://127.0.0.1:4173`
 - localhostを使う場合: `http://localhost:4173`も別途許可
 
-画面を独自ドメインや別ポートで開く場合は、そのOriginもAPI側に追加します。ブラウザーでCORS拒否になると、画面側から応答内容を読み取れないことがあります。画面は接続失敗を案内します。
+画面を独自ドメインや別ポートで開く場合は、そのOriginもAPI側に追加します。`Authorization` ヘッダーを送るためブラウザーは事前にOPTIONS（プリフライト）を送信します。API側でOPTIONSに認証なしで応答し、`Access-Control-Allow-Headers: Authorization` を返してください。ブラウザーでCORS拒否になると、画面側から応答内容を読み取れないことがあります。画面は接続失敗を案内します。
 
 ## 画面・集計
 
@@ -92,13 +130,17 @@ API側でブラウザーのOriginを許可してください（パスや末尾�
 
 1. コードをコミット・プッシュします。
 2. GitHubの **Settings → Pages → Build and deployment → Source** を **GitHub Actions** に設定します。
-3. `.github/workflows/github-pages.yml` がmainへのpush（またはActions画面の手動実行）で、`npm test` の成功後に公開します。
+3. **Settings → Secrets and variables → Actions** に `API_BEARER_TOKEN` と `API_TOKEN_ENCRYPTION_KEY` を登録します。未登録の場合はデプロイが失敗します。
+4. `.github/workflows/github-pages.yml` がmainへのpush（またはActions画面の手動実行）で、`npm test` の成功後に公開します。暗号化済みトークンを公開物の `js/env.js` に生成します。
 
 公開物はindex.html・favicon・CSS・JavaScript・vendorです。表示データはすべてAPIから取得し、リポジトリにJSONデータは含みません。
 
 ## 構成と検証
 
 - `js/config.js`: API設定
+- `js/env.js`: 暗号化済みトークンの雛形（配信時に差し替え）
+- `scripts/auth-token.mjs`: `.env` の読み込みとトークンの暗号化
+- `scripts/build-env.mjs`: 公開用 `js/env.js` の生成
 - `js/data-source.js`: 月別API取得、メモリー／sessionStorageキャッシュ、並列数制御、エラー処理
 - `js/model.js`: 集計・日付・応答の検証
 - `js/charts.js`: グラフ描画

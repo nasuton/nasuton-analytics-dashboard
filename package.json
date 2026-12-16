@@ -9,5 +9,5 @@
     "start": "node scripts/serve.mjs",
     "test": "node --test"
   },
-  "engines": { "node": ">=20" }
+  "engines": { "node": ">=20.12" }
 }

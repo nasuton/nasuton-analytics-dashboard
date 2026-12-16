@@ -48,6 +48,13 @@ jobs:
           cp index.html favicon.svg .nojekyll _site/
           cp -R css js vendor _site/
 
+      # リポジトリのSecretsから暗号化済みトークンを生成します。元のトークンと鍵は公開物に含めません。
+      - name: Generate encrypted bearer token
+        env:
+          API_BEARER_TOKEN: ${{ secrets.API_BEARER_TOKEN }}
+          API_TOKEN_ENCRYPTION_KEY: ${{ secrets.API_TOKEN_ENCRYPTION_KEY }}
+        run: node scripts/build-env.mjs _site/js/env.js
+
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v4
         with:
